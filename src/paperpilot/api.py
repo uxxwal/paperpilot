@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from paperpilot.db import get_conn
 from paperpilot.pipeline import process_paper, register_paper
 from paperpilot.store import Status
-
+from paperpilot.search import hybrid_search
 executor = ThreadPoolExecutor(max_workers=1)
 
 UPLOAD_DIR = Path("uploads")
@@ -56,6 +56,14 @@ class PaperOut(BaseModel):
     status: str
     error: str | None = None
 
+class HitOut(BaseModel):
+    chunk_id: int
+    paper_id: int
+    title: str
+    page: int
+    text: str
+    score: float
+
 
 @app.get("/health")
 def health() -> dict:
@@ -99,3 +107,13 @@ def get_paper(paper_id: int) -> PaperOut:
     if row is None:
         raise HTTPException(status_code=404, detail="Paper not found")
     return PaperOut(id=row[0], title=row[1], status=row[2], error=row[3])
+
+@app.get("/search", response_model=list[HitOut])
+def search(q: str, k: int = 5, mode: str = "hybrid") -> list[HitOut]:
+    with get_conn() as conn:
+        try:
+            hits = hybrid_search(conn, q, k, mode)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    return [HitOut(**vars(h)) for h in hits]
